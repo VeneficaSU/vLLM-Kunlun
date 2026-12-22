@@ -17,6 +17,7 @@
 
 """kunlun custom op entry"""
 
+import os
 from typing import Optional
 
 import cocopod  # noqa
@@ -428,6 +429,25 @@ class KunlunOps:
                 scale=1.0,
                 n_group=num_expert_group,
                 topk_group=topk_group,
+            )
+
+        if (
+            os.getenv("VLLM_KUNLUN_FUSED_EXPERTS") == "1"
+            and w1_bias is None
+            and w2_bias is None
+            and scoring_func in ("softmax", "sigmoid")
+            and hidden_states.dtype in (torch.float16, torch.bfloat16)
+            and hidden_states.dtype == w1.dtype == w2.dtype
+            and hidden_states.is_contiguous()
+            and w1.is_contiguous()
+            and w2.is_contiguous()
+            and 1 <= moe_top_k <= min(64, global_num_experts)
+            and global_num_experts <= 896
+            and M * moe_top_k * max(N, up_gate_size) < 2**31
+        ):
+            logger.info_once("Using kunlun_ops.fused_experts")
+            return kunlun_ops.fused_experts(
+                hidden_states, w1, w2, normed_score, topk_ids
             )
 
         if w1_bias is not None or w2_bias is not None:
